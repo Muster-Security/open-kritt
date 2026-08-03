@@ -813,8 +813,26 @@ def test_logical_job_limit_stops_only_after_admitted_jobs_finish():
         already_started=False,
     )
     stop_query, stop_params = idle_conn.calls[1]
-    assert "status = 'stopped'" in stop_query
+    # A budget-capped scan is marked 'completed' (not 'stopped') so the
+    # post-processing claimer triages the partial findings. See claim_logical_job_slot.
+    assert "status = 'completed'" in stop_query
     assert stop_params[1] == 58
+
+
+def test_post_process_jobs_are_exempt_from_job_limit():
+    # Triage (dedupe / ranker / post-script) must run even when the discovery
+    # budget is spent, so a bounded scan still delivers deduped, ranked findings.
+    database = Database("")
+    conn = _RecordingConnection()
+    assert database.claim_logical_job_slot(
+        conn,
+        scan={"job_limit": 1, "jobs_started": 5},
+        scan_id=58,
+        already_started=False,
+        is_post_process=True,
+    )
+    # Exempt: no limit check, no slot consumed, no status change.
+    assert conn.calls == []
 
 
 def test_defer_scan_records_retry_deadline_without_schema_changes():

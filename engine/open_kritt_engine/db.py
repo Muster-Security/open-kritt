@@ -365,10 +365,21 @@ class Database:
         scan: dict[str, Any],
         scan_id: int,
         already_started: bool,
+        is_post_process: bool = False,
     ) -> bool:
-        """Atomically consume one new logical-job slot for a scan."""
+        """Atomically consume one new logical-job slot for a scan.
+
+        `job_limit` bounds DISCOVERY (workflow-step) fan-out so a scan's cost is
+        predictable. Post-processing (dedupe / ranker / post-script enrichment) is
+        the triage of vulns already found — it is NOT discovery and must always run,
+        even on a budget-capped scan, so a bounded scan still delivers TRIAGED
+        results rather than raw findings. Post-process jobs are therefore exempt
+        from the limit and do not consume discovery slots.
+        """
 
         if already_started:
+            return True
+        if is_post_process:
             return True
         limit = scan.get("job_limit")
         started = int(scan.get("jobs_started") or 0)
@@ -383,16 +394,30 @@ class Database:
                 (scan_id,),
             ).fetchone()
             if int((running or {}).get("count") or 0) == 0:
+                # Discovery budget spent and all in-flight steps have drained. Mark
+                # the scan 'completed' (NOT 'stopped') so the post-processing claimer
+                # picks it up and dedupes / ranks / enriches the PARTIAL findings — a
+                # budget-capped scan must still deliver TRIAGED results, never raw
+                # ones. The cap stays knowable from the durable job_limit /
+                # jobs_started columns (job_limit IS NOT NULL AND jobs_started >=
+                # job_limit) even after the final completion overwrites `reasoning`,
+                # so coverage can be surfaced. Post-process jobs are exempt from the
+                # limit (above), so triage is not blocked by this same cap.
                 conn.execute(
                     """
                     UPDATE public.scans
-                    SET status = 'stopped',
+                    SET status = 'completed',
                         reasoning = %s,
                         updated_at = now()
                     WHERE id = %s
                       AND status IN ('prewarming_cache', 'running', 'post_processing')
                     """,
-                    (_json({"code": "job_limit_reached", "limit": int(limit), "used": started}), scan_id),
+                    (
+                        _json(
+                            {"code": "job_limit_reached", "limit": int(limit), "used": started, "partial": True}
+                        ),
+                        scan_id,
+                    ),
                 )
             return False
         conn.execute(
@@ -990,11 +1015,14 @@ class Database:
             """,
             (scan_id, kind, kind, vulnerability_id, post_script_id, kind, batch_index),
         ).fetchone()
+        # Triage (dedupe / ranker / post-script) is exempt from the discovery
+        # budget so a budget-capped scan still gets deduped, ranked, and enriched.
         if not self.claim_logical_job_slot(
             conn,
             scan=scan,
             scan_id=scan_id,
             already_started=previous is not None,
+            is_post_process=True,
         ):
             return None
         row = conn.execute(
