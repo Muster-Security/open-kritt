@@ -387,6 +387,39 @@ function serializeEnrichment(e) {
   };
 }
 
+// Lift a suggested code fix out of the enrichments so consumers (e.g. a "propose
+// fix as a PR" flow) have one stable field instead of scanning enrichments by
+// name. Any post-script that emits a patch (patch_diff | patch | diff) qualifies;
+// the patch-suggester default post-script is the canonical producer.
+function extractSuggestedFix(enrichments) {
+  for (const e of enrichments || []) {
+    const r = e && e.result && typeof e.result === 'object' ? e.result : null;
+    if (!r) continue;
+    const patch =
+      typeof r.patch_diff === 'string' && r.patch_diff.trim()
+        ? r.patch_diff
+        : typeof r.patch === 'string' && r.patch.trim()
+          ? r.patch
+          : typeof r.diff === 'string' && r.diff.trim()
+            ? r.diff
+            : null;
+    if (!patch) continue;
+    return {
+      patch,
+      remediation:
+        typeof r.remediation === 'string'
+          ? r.remediation
+          : typeof r.explanation === 'string'
+            ? r.explanation
+            : null,
+      confidence: typeof r.confidence === 'string' ? r.confidence : null,
+      postScriptId: e.postScriptId ?? null,
+      postScriptName: e.postScriptName ?? null,
+    };
+  }
+  return null;
+}
+
 export function serializeVulnerability(v, options = {}) {
   const answer = v.jsonAnswer && typeof v.jsonAnswer === 'object' ? v.jsonAnswer : {};
   const post = v.postScriptAnswer && typeof v.postScriptAnswer === 'object' ? v.postScriptAnswer : null;
@@ -434,6 +467,9 @@ export function serializeVulnerability(v, options = {}) {
       rankedAt: v.bountyRankTs ?? null,
     },
     enrichments,
+    // First-class suggested fix (unified diff + remediation) lifted from the
+    // enrichments, or null if no post-script produced a patch for this finding.
+    suggested_fix: extractSuggestedFix(enrichments),
     comments: v.comments ?? null,
     // User review: 1 = interesting, 0 = not interesting, null = unmarked.
     interesting: v.interesting === null || v.interesting === undefined ? null : Number(v.interesting),
