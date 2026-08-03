@@ -146,6 +146,7 @@ model Scan {
   repoFull      String   @map("repo_full")
   repoKind      String?  @map("repo_kind") // remote | local
   commitSha     String   @map("commit_sha")
+  cloneToken    String?  @map("clone_token")
   repoScope     String   @map("repo_scope")
   dependencies  String[] @map("dependencies") // legacy: addresses/names of each dependency
   dependenciesDetail Json? @map("dependencies_detail") // [{ kind, repo_full, commit_sha }]

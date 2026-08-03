@@ -689,6 +689,7 @@ export function validateScan(body, { localNames = null } = {}) {
   let jobLimit = null;
   try {
     jobLimit = validateScanJobLimit(body?.jobLimit ?? body?.job_limit);
+  const cloneToken = (body?.clone_token ?? body?.cloneToken ?? "").toString().trim() || null;
   } catch (error) {
     if (error instanceof ValidationError) errors.push(...error.errors);
     else throw error;
@@ -792,6 +793,7 @@ export function validateScan(body, { localNames = null } = {}) {
     severityRanker,
     extra,
     jobLimit,
+    cloneToken,
   };
 }
 

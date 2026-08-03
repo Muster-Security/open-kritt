@@ -574,6 +574,7 @@ router.post('/', async (req, res, next) => {
           repoFull: valid.repoFull,
           repoKind: valid.repoKind,
           commitSha: valid.commitSha,
+          cloneToken: valid.cloneToken ?? null,
           repoScope: valid.repoScope,
           dependencies: valid.dependencies.map((d) => d.repoFull),
           dependenciesDetail,

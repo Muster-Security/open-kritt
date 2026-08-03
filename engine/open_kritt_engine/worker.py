@@ -1204,7 +1204,7 @@ class Worker:
                         checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                         metadata_id=metadata_id,
                         scan=scan,
-                        github_token=self.config.github_token,
+                        github_token=(scan.get("clone_token") or self.config.github_token),
                         agent_skills=agent_skills,
                         harness_name=harness_name,
                         model_provider=model_provider,
@@ -1524,7 +1524,7 @@ class Worker:
         scan_id = int(scan["id"])
         resolved_scan = resolve_scan_checkout_revisions(
             scan,
-            github_token=getattr(self.config, "github_token", None),
+            github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
             data_dir=self.config.data_dir,
         )
         key = (scan_id, scan_checkout_cache_key(resolved_scan))
@@ -1566,7 +1566,7 @@ class Worker:
                     checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                     checkout_cache_persist_dir=getattr(self.config, "checkout_cache_persist_dir", None),
                     scan=resolved_scan,
-                    github_token=getattr(self.config, "github_token", None),
+                    github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
                     data_dir=self.config.data_dir,
                 )
                 if restored:
@@ -1574,14 +1574,14 @@ class Worker:
                 prewarm_scan_checkout_cache(
                     checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                     scan=resolved_scan,
-                    github_token=getattr(self.config, "github_token", None),
+                    github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
                     data_dir=self.config.data_dir,
                 )
                 saved = save_persistent_scan_checkout_cache(
                     checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                     checkout_cache_persist_dir=getattr(self.config, "checkout_cache_persist_dir", None),
                     scan=resolved_scan,
-                    github_token=getattr(self.config, "github_token", None),
+                    github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
                     data_dir=self.config.data_dir,
                 )
                 if saved:
