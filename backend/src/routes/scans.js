@@ -374,6 +374,58 @@ router.get('/:id/vulnerabilities', async (req, res, next) => {
   }
 });
 
+// GET /api/scans/:id/usage — aggregate model token usage for a scan (COGS
+// visibility). Sums the per-message iterations recorded in raw_token_usage across
+// both workflow steps and post-processing. Callers price the tokens themselves so
+// pricing stays in one place downstream.
+function foldRawTokenUsage(rows, acc) {
+  for (const row of rows) {
+    const raw = row.rawTokenUsage;
+    if (!raw) continue;
+    const usage = raw.usage ?? raw;
+    const iterations = Array.isArray(usage.iterations) ? usage.iterations : [usage];
+    for (const it of iterations) {
+      acc.inputTokens += Number(it.input_tokens ?? 0) || 0;
+      acc.outputTokens += Number(it.output_tokens ?? 0) || 0;
+      acc.cacheReadTokens += Number(it.cache_read_input_tokens ?? 0) || 0;
+      acc.cacheCreationTokens += Number(it.cache_creation_input_tokens ?? 0) || 0;
+    }
+    acc.rows += 1;
+  }
+}
+
+router.get('/:id/usage', async (req, res, next) => {
+  try {
+    const scanId = BigInt(req.params.id);
+    const scan = await prisma.scan.findUnique({
+      where: { id: scanId },
+      select: { id: true, model: true, modelProvider: true },
+    });
+    if (!scan) return res.status(404).json({ error: 'Scan not found.' });
+
+    const empty = () => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, rows: 0 });
+    const step = empty();
+    const postProcess = empty();
+    const [steps, posts] = await Promise.all([
+      prisma.stepMetadata.findMany({ where: { scanId }, select: { rawTokenUsage: true } }),
+      prisma.postProcessMetadata.findMany({ where: { scanId }, select: { rawTokenUsage: true } }),
+    ]);
+    foldRawTokenUsage(steps, step);
+    foldRawTokenUsage(posts, postProcess);
+
+    const total = {
+      inputTokens: step.inputTokens + postProcess.inputTokens,
+      outputTokens: step.outputTokens + postProcess.outputTokens,
+      cacheReadTokens: step.cacheReadTokens + postProcess.cacheReadTokens,
+      cacheCreationTokens: step.cacheCreationTokens + postProcess.cacheCreationTokens,
+      rows: step.rows + postProcess.rows,
+    };
+    res.json({ scanId: scan.id.toString(), model: scan.model, modelProvider: scan.modelProvider, step, postProcess, total });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // POST /api/scans — create a scan now or place it behind active scans.
 router.post('/', async (req, res, next) => {
   try {

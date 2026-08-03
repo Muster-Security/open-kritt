@@ -358,6 +358,11 @@ export function serializeScan(
     reasoning: scan.reasoning ?? null,
     jobLimit: scan.jobLimit ?? null,
     jobsStarted: scan.jobsStarted ?? 0,
+    // A budget-capped scan analyzed only part of the target (discovery stopped at
+    // the job limit). Durable signal (survives the final-completion reasoning
+    // overwrite) so consumers never present a bounded scan as full coverage.
+    partial:
+      scan.jobLimit != null && Number(scan.jobsStarted ?? 0) >= Number(scan.jobLimit),
     lastResumedAt: scan.lastResumedAt ?? null,
     severityRanker: scan.severityRanker ?? '',
     extra: scan.extra || {},
