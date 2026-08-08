@@ -394,19 +394,25 @@ class Database:
                 (scan_id,),
             ).fetchone()
             if int((running or {}).get("count") or 0) == 0:
-                # Discovery budget spent and all in-flight steps have drained. Mark
-                # the scan 'completed' (NOT 'stopped') so the post-processing claimer
-                # picks it up and dedupes / ranks / enriches the PARTIAL findings — a
-                # budget-capped scan must still deliver TRIAGED results, never raw
-                # ones. The cap stays knowable from the durable job_limit /
-                # jobs_started columns (job_limit IS NOT NULL AND jobs_started >=
-                # job_limit) even after the final completion overwrites `reasoning`,
-                # so coverage can be surfaced. Post-process jobs are exempt from the
-                # limit (above), so triage is not blocked by this same cap.
+                # Discovery budget spent and all in-flight steps have drained. Send the
+                # scan straight to 'post_processing' so it is deduped / ranked / enriched
+                # like a full scan — a budget-capped scan must still deliver TRIAGED
+                # results, never raw ones.
+                #
+                # It used to be marked 'completed' here and left for the post-processing
+                # RE-CLAIM to pick up. But that re-claim only runs when the engine is idle
+                # (active_count < limit), so under sustained load partial scans were
+                # STARVED — never post-processed, leaving every finding un-ranked (and, in
+                # the dashboard, defaulting to "info"). Entering 'post_processing' directly
+                # puts the scan in the active pool that process_once() drains, so it is
+                # triaged regardless of load. Post-process jobs are exempt from the discovery
+                # cap (above), so triage is not blocked by this same limit. The cap stays
+                # knowable from the durable job_limit / jobs_started columns even after the
+                # final completion overwrites `reasoning`, so coverage can still be surfaced.
                 conn.execute(
                     """
                     UPDATE public.scans
-                    SET status = 'completed',
+                    SET status = 'post_processing',
                         reasoning = %s,
                         updated_at = now()
                     WHERE id = %s
