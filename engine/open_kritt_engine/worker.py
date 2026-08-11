@@ -84,6 +84,37 @@ ARTIFACT_CLEANUP_INTERVAL_SECONDS = 5 * 60.0
 ARTIFACT_CLEANUP_GRACE_SECONDS = 5 * 60.0
 
 
+
+def _fresh_clone_token(scan, config):
+    """Fetch a clone token valid NOW from the Muster dashboard. open-kritt runs scans
+    serially, so a large fan-out can outlive the ~1h GitHub App token captured at
+    launch; this refreshes it right before the clone. Falls back to the stored token on
+    ANY error, so it can never break a clone. Inert unless MUSTER_DASHBOARD_URL +
+    MUSTER_CLONE_TOKEN_SECRET are set."""
+    stored = scan.get("clone_token") or getattr(config, "github_token", None)
+    import os
+    base = os.getenv("MUSTER_DASHBOARD_URL")
+    secret = os.getenv("MUSTER_CLONE_TOKEN_SECRET")
+    scan_id = scan.get("id")
+    if not (base and secret and scan_id):
+        return stored
+    try:
+        import json
+        import urllib.request
+        req = urllib.request.Request(
+            base.rstrip("/") + "/api/internal/kritt/clone-token",
+            data=json.dumps({"scanId": str(scan_id)}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + secret, "User-Agent": "muster-kritt-engine/1.0"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            token = (json.loads(resp.read().decode("utf-8")) or {}).get("token")
+        return token or stored
+    except Exception as exc:  # never break a clone on refresh failure
+        LOGGER.warning("clone-token refresh failed (%s); using stored token", exc)
+        return stored
+
+
 class StepExecutionError(RuntimeError):
     pass
 
@@ -1204,7 +1235,7 @@ class Worker:
                         checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                         metadata_id=metadata_id,
                         scan=scan,
-                        github_token=(scan.get("clone_token") or self.config.github_token),
+                        github_token=_fresh_clone_token(scan, self.config),
                         agent_skills=agent_skills,
                         harness_name=harness_name,
                         model_provider=model_provider,
@@ -1524,7 +1555,7 @@ class Worker:
         scan_id = int(scan["id"])
         resolved_scan = resolve_scan_checkout_revisions(
             scan,
-            github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
+            github_token=_fresh_clone_token(scan, self.config),
             data_dir=self.config.data_dir,
         )
         key = (scan_id, scan_checkout_cache_key(resolved_scan))
@@ -1566,7 +1597,7 @@ class Worker:
                     checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                     checkout_cache_persist_dir=getattr(self.config, "checkout_cache_persist_dir", None),
                     scan=resolved_scan,
-                    github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
+                    github_token=_fresh_clone_token(scan, self.config),
                     data_dir=self.config.data_dir,
                 )
                 if restored:
@@ -1574,14 +1605,14 @@ class Worker:
                 prewarm_scan_checkout_cache(
                     checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                     scan=resolved_scan,
-                    github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
+                    github_token=_fresh_clone_token(scan, self.config),
                     data_dir=self.config.data_dir,
                 )
                 saved = save_persistent_scan_checkout_cache(
                     checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
                     checkout_cache_persist_dir=getattr(self.config, "checkout_cache_persist_dir", None),
                     scan=resolved_scan,
-                    github_token=(scan.get("clone_token") or getattr(self.config, "github_token", None)),
+                    github_token=_fresh_clone_token(scan, self.config),
                     data_dir=self.config.data_dir,
                 )
                 if saved:

@@ -131,6 +131,8 @@ services:
       CURSOR_AGENT_BIN: ${CURSOR_AGENT_BIN:-}
       CODEX_MODEL_PROVIDER: ${CODEX_MODEL_PROVIDER:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      MUSTER_DASHBOARD_URL: ${MUSTER_DASHBOARD_URL:-}
+      MUSTER_CLONE_TOKEN_SECRET: ${MUSTER_CLONE_TOKEN_SECRET:-}
       # Where local repos live INSIDE the container (the host dir is bind-mounted here).
       LOCAL_REPOS_PATH: /local_repos
     depends_on:
