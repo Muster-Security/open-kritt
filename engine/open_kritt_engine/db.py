@@ -406,7 +406,7 @@ class Database:
                 conn.execute(
                     """
                     UPDATE public.scans
-                    SET status = 'completed',
+                    SET status = 'post_processing',
                         reasoning = %s,
                         updated_at = now()
                     WHERE id = %s

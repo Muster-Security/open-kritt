@@ -689,11 +689,11 @@ export function validateScan(body, { localNames = null } = {}) {
   let jobLimit = null;
   try {
     jobLimit = validateScanJobLimit(body?.jobLimit ?? body?.job_limit);
-  const cloneToken = (body?.clone_token ?? body?.cloneToken ?? "").toString().trim() || null;
   } catch (error) {
     if (error instanceof ValidationError) errors.push(...error.errors);
     else throw error;
   }
+  const cloneToken = (body?.clone_token ?? body?.cloneToken ?? "").toString().trim() || null;
 
   // Target repo (remote git URL, or a local folder under LOCAL_REPOS_PATH).
   const target = normalizeRepoRef(
