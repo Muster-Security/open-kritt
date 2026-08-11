@@ -383,7 +383,7 @@ function foldRawTokenUsage(rows, acc) {
     const raw = row.rawTokenUsage;
     if (!raw) continue;
     const usage = raw.usage ?? raw;
-    const iterations = Array.isArray(usage.iterations) ? usage.iterations : [usage];
+    const iterations = (Array.isArray(usage.iterations) && usage.iterations.length > 0) ? usage.iterations : [usage];
     for (const it of iterations) {
       acc.inputTokens += Number(it.input_tokens ?? 0) || 0;
       acc.outputTokens += Number(it.output_tokens ?? 0) || 0;
