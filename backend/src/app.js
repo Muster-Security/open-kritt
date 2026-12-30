@@ -18,6 +18,7 @@ import modelProvidersRouter from './routes/modelProviders.js';
 import generationsRouter from './routes/generations.js';
 import accountsRouter from './routes/accounts.js';
 import settingsRouter from './routes/settings.js';
+import storageRouter from './routes/storage.js';
 import { ValidationError } from './lib/validation.js';
 
 export function prismaUniqueConflict(error) {
@@ -96,6 +97,7 @@ export function createApp({ env = process.env } = {}) {
   app.use('/api/generations', generationsRouter);
   app.use('/api/accounts', accountsRouter);
   app.use('/api/settings', settingsRouter);
+  app.use('/api/storage', storageRouter);
 
   // 404 for unknown API routes.
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

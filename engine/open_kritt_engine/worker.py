@@ -43,6 +43,7 @@ from .queue import build_pending_jobs
 from .runtime_config import runtime_bool, runtime_config_path, runtime_float, runtime_int, runtime_value
 from .schema import OutputValidationError, output_schema, validate_payload
 from .storage_cleanup import prune_docker_build_cache, prune_stopped_scan_containers, prune_unused_docker_images
+from .storage_status import collect_storage_status, consume_cleanup_request, write_storage_snapshot
 from .workspace import (
     cleanup_job_workspace,
     cleanup_workspace,
@@ -245,8 +246,17 @@ class Worker:
             self._next_artifact_cleanup = time.monotonic() + ARTIFACT_CLEANUP_INTERVAL_SECONDS
         self._schedule_docker_storage_cleanup()
         self._update_codex_at_startup()
+        self._publish_storage_status()
 
         while True:
+            if consume_cleanup_request(self.config.data_dir):
+                LOGGER.warning("engine cleanup requested; removing stale scan workspaces and caches")
+                try:
+                    self.cleanup_orphaned_artifacts(minimum_age_seconds=0)
+                except Exception:
+                    LOGGER.exception("requested artifact cleanup failed")
+                self._schedule_docker_storage_cleanup()
+            self._publish_storage_status()
             self._schedule_artifact_cleanup()
             self._schedule_codex_update()
             self._schedule_model_catalog_refresh()
@@ -474,6 +484,27 @@ class Worker:
             LOGGER.info("marked %s orphaned running metadata rows interrupted: %s", repaired, counts)
         return counts
 
+    def _publish_storage_status(self) -> None:
+        config = getattr(self, "config", None)
+        data_dir = getattr(config, "data_dir", None) if config is not None else None
+        if not data_dir:
+            return
+        status = collect_storage_status(
+            data_dir=data_dir,
+            checkout_cache_dir=getattr(config, "checkout_cache_dir", None),
+            min_free_bytes=self.runtime_min_free_storage_bytes(),
+        )
+        write_storage_snapshot(data_dir, status)
+        if status.get("alert"):
+            data = status.get("data") or {}
+            checkout = status.get("checkout_cache") or {}
+            LOGGER.warning(
+                "engine storage alert: data free=%s checkout free=%s min_free=%s",
+                data.get("free_bytes") if isinstance(data, dict) else None,
+                checkout.get("free_bytes") if isinstance(checkout, dict) else None,
+                status.get("min_free_bytes"),
+            )
+
     def cleanup_orphaned_artifacts(
         self,
         *,
@@ -594,9 +625,10 @@ class Worker:
     def _run_scheduled_artifact_cleanup(self, completion_triggered: bool = False) -> None:
         try:
             self.cleanup_orphaned_artifacts(
-                minimum_age_seconds=ARTIFACT_CLEANUP_GRACE_SECONDS,
+                minimum_age_seconds=0 if completion_triggered else ARTIFACT_CLEANUP_GRACE_SECONDS,
                 persisted_cache_minimum_age_seconds=0 if completion_triggered else ARTIFACT_CLEANUP_GRACE_SECONDS,
             )
+            self._publish_storage_status()
         except Exception:
             LOGGER.exception("scheduled artifact cleanup failed")
         finally:

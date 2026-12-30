@@ -505,6 +505,8 @@ def test_completion_cleanup_uses_zero_grace_for_finished_scan_caches():
     worker._artifact_cleanup_lock = worker_module.threading.Lock()
     worker._artifact_cleanup_lock.acquire()
     worker._artifact_cleanup_requested = False
+    worker.config = SimpleNamespace(data_dir="/tmp", checkout_cache_dir=None, min_free_storage_bytes=0)
+    worker.runtime_min_free_storage_bytes = lambda: 0
     calls = []
     worker.cleanup_orphaned_artifacts = lambda **kwargs: calls.append(kwargs)
 
@@ -512,7 +514,7 @@ def test_completion_cleanup_uses_zero_grace_for_finished_scan_caches():
 
     assert calls == [
         {
-            "minimum_age_seconds": worker_module.ARTIFACT_CLEANUP_GRACE_SECONDS,
+            "minimum_age_seconds": 0,
             "persisted_cache_minimum_age_seconds": 0,
         }
     ]

@@ -12,6 +12,7 @@ from pathlib import Path
 
 REPO_FULL_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+OBJECT_FORMAT_RE = re.compile(r"object-format=(sha1|sha256)")
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 _THREAD_LOCKS_GUARD = threading.Lock()
 LOGGER = logging.getLogger("open_kritt_engine.repository")
@@ -185,6 +186,57 @@ def fetch_remote_ref(
     return False, detail[-2000:]
 
 
+def detect_remote_object_format(url: str, env: dict[str, str] | None = None) -> str:
+    """Return the remote Git object format advertised by protocol v2.
+
+    `git init` defaults to SHA-1. Fetching a SHA-256 remote into that repo fails
+    with `fatal: mismatched algorithms: client sha1; server sha256`.
+    """
+
+    probe_env = (
+        dict(env)
+        if env
+        else {
+            **{key: value for key in GIT_ENV_KEYS if (value := os.environ.get(key))},
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+    )
+    probe_env["GIT_TRACE_PACKET"] = "1"
+    proc = subprocess.run(
+        ["git", "ls-remote", url, "HEAD"],
+        env=probe_env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    blob = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+    match = OBJECT_FORMAT_RE.search(blob)
+    return match.group(1) if match else "sha1"
+
+
+def local_object_format(repo_dir: str) -> str | None:
+    if not os.path.isdir(os.path.join(repo_dir, ".git")):
+        return None
+    proc = subprocess.run(
+        ["git", "rev-parse", "--show-object-format"],
+        cwd=repo_dir,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    value = (proc.stdout or "").strip().lower()
+    return value if value in {"sha1", "sha256"} else None
+
+
+def _init_repo_for_remote(repo_dir: str, url: str, env: dict[str, str] | None) -> None:
+    Path(repo_dir).mkdir(parents=True, exist_ok=True)
+    command = ["git", "-c", "init.defaultBranch=main", "init", "--quiet"]
+    if detect_remote_object_format(url, env) == "sha256":
+        command.append("--object-format=sha256")
+    _run(command, cwd=repo_dir)
+    _run(["git", "remote", "add", "origin", url], cwd=repo_dir)
+
+
 def checkout_repo(repo_full: str, commit_sha: str, base_dir: str, github_token: str | None = None) -> tuple[str, str]:
     os.makedirs(base_dir, exist_ok=True)
     repo_dir = safe_repo_dir(base_dir, repo_full)
@@ -202,13 +254,24 @@ def checkout_repo(repo_full: str, commit_sha: str, base_dir: str, github_token: 
 
             with _github_auth_environment(github_token) as git_env:
                 if had_checkout:
-                    _run(["git", "remote", "set-url", "origin", url], cwd=repo_dir)
-                elif not exact_commit:
-                    _run(["git", "clone", "--no-tags", url, repo_dir], env=git_env)
-                else:
-                    Path(repo_dir).mkdir(parents=True, exist_ok=True)
-                    _run(["git", "-c", "init.defaultBranch=main", "init", "--quiet"], cwd=repo_dir)
-                    _run(["git", "remote", "add", "origin", url], cwd=repo_dir)
+                    remote_format = detect_remote_object_format(url, git_env)
+                    local_format = local_object_format(repo_dir)
+                    if local_format and local_format != remote_format:
+                        LOGGER.info(
+                            "replacing %s checkout: local object format %s, remote %s",
+                            repo_full,
+                            local_format,
+                            remote_format,
+                        )
+                        shutil.rmtree(repo_dir, ignore_errors=True)
+                        had_checkout = False
+                    else:
+                        _run(["git", "remote", "set-url", "origin", url], cwd=repo_dir)
+                if not had_checkout:
+                    if not exact_commit:
+                        _run(["git", "clone", "--no-tags", url, repo_dir], env=git_env)
+                    else:
+                        _init_repo_for_remote(repo_dir, url, git_env)
 
                 if target == "HEAD":
                     if had_checkout:
