@@ -1,7 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
-const SNAPSHOT_PATH =
-  process.env.OPEN_KRITT_ENGINE_STORAGE_PATH || '/engine-data/engine-storage.json';
+const SNAPSHOT_PATH = process.env.OPEN_KRITT_ENGINE_STORAGE_PATH || '/engine-data/engine-storage.json';
 const CLEANUP_REQUEST_PATH =
   process.env.OPEN_KRITT_ENGINE_CLEANUP_REQUEST_PATH || '/engine-data/engine-cleanup.request';
 

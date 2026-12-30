@@ -485,12 +485,16 @@ class Worker:
         return counts
 
     def _publish_storage_status(self) -> None:
+        config = getattr(self, "config", None)
+        data_dir = getattr(config, "data_dir", None) if config is not None else None
+        if not data_dir:
+            return
         status = collect_storage_status(
-            data_dir=self.config.data_dir,
-            checkout_cache_dir=getattr(self.config, "checkout_cache_dir", None),
+            data_dir=data_dir,
+            checkout_cache_dir=getattr(config, "checkout_cache_dir", None),
             min_free_bytes=self.runtime_min_free_storage_bytes(),
         )
-        write_storage_snapshot(self.config.data_dir, status)
+        write_storage_snapshot(data_dir, status)
         if status.get("alert"):
             data = status.get("data") or {}
             checkout = status.get("checkout_cache") or {}

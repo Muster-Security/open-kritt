@@ -193,10 +193,14 @@ def detect_remote_object_format(url: str, env: dict[str, str] | None = None) -> 
     with `fatal: mismatched algorithms: client sha1; server sha256`.
     """
 
-    probe_env = dict(env) if env else {
-        **{key: value for key in GIT_ENV_KEYS if (value := os.environ.get(key))},
-        "GIT_TERMINAL_PROMPT": "0",
-    }
+    probe_env = (
+        dict(env)
+        if env
+        else {
+            **{key: value for key in GIT_ENV_KEYS if (value := os.environ.get(key))},
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+    )
     probe_env["GIT_TRACE_PACKET"] = "1"
     proc = subprocess.run(
         ["git", "ls-remote", url, "HEAD"],
